@@ -1,0 +1,11 @@
+@AngularApp_freetrial.Server_HostAddress = http://localhost:5090
+
+GET {{AngularApp_freetrial.Server_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{AngularApp_freetrial.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

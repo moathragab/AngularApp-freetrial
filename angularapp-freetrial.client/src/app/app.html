@@ -1,0 +1,470 @@
+﻿<div class="nova-shell">
+  <!-- Ambient Radial Glows -->
+  <div class="glow glow-indigo" aria-hidden="true"></div>
+  <div class="glow glow-cyan" aria-hidden="true"></div>
+
+  <div class="container">
+    <!-- Glassmorphic Top Navbar -->
+    <header class="navbar glass-panel">
+      <div class="nav-left">
+        <button type="button" class="brand-btn" (click)="setView('storefront')">
+          <span class="brand-logo">N</span>
+          <span class="brand-name">NovaGear</span>
+        </button>
+
+        <button
+          type="button"
+          class="status-pill"
+          [class.status-offline]="healthError() && !health()"
+          (click)="checkHealth()"
+          [disabled]="healthLoading()"
+          title="Click to check PostgreSQL & Redis health"
+        >
+          <span class="status-dot"></span>
+          @if (healthLoading()) {
+            Checking API &amp; Redis...
+          } @else if (health(); as h) {
+            {{ h.status === 'Healthy' ? 'API + Redis Online' : 'Degraded (' + h.status + ')' }}
+          } @else {
+            API Offline
+          }
+        </button>
+      </div>
+
+      <div class="nav-right">
+        <div class="search-box">
+          <input
+            type="text"
+            name="search"
+            [(ngModel)]="searchTerm"
+            (keyup.enter)="loadCatalog()"
+            placeholder="Search gear, SKU..."
+          />
+        </div>
+
+        <button type="button" class="btn-glass" (click)="cartOpen.set(true)">
+          Cart ({{ cartCount() }})
+        </button>
+
+        @if (auth.user(); as user) {
+          <button
+            type="button"
+            class="btn-glass"
+            (click)="setView(activeView() === 'storefront' ? 'console' : 'storefront')"
+          >
+            {{ activeView() === 'storefront' ? 'Console' : 'Storefront' }}
+          </button>
+          <button type="button" class="btn-danger" (click)="logout()">Logout</button>
+        } @else {
+          <button type="button" class="btn-white" (click)="setView('console')">
+            Sign In / Google
+          </button>
+        }
+      </div>
+    </header>
+
+    <!-- Feedback Banners -->
+    @if (statusMessage(); as msg) {
+      <div class="alert alert-success">{{ msg }}</div>
+    }
+    @if (errorMessage(); as err) {
+      <div class="alert alert-error">{{ err }}</div>
+    }
+
+    <!-- STOREFRONT VIEW -->
+    @if (activeView() === 'storefront') {
+      <!-- Hero Section + Floating Featured Product -->
+      <section class="hero-card glass-panel animate-in">
+        <div class="hero-copy">
+          <span class="pill pill-cyan">2026 FLAGSHIP COLLECTION</span>
+          <h1 class="hero-title">Precision Tech Gear.<br />Engineered for Speed.</h1>
+          <p class="hero-subtitle">
+            Full-stack storefront powered by .NET 11, PostgreSQL 17, Redis Cache-Aside &amp; Angular 22 Signals.
+          </p>
+          <div class="hero-actions">
+            <button type="button" class="btn-primary" (click)="scrollToCatalog()">
+              Explore Catalog
+            </button>
+            <button type="button" class="btn-glass" (click)="setView('console')">
+              {{ auth.isAdmin() ? 'Admin Console' : auth.isLoggedIn() ? 'My Orders' : 'Sign In / Console' }}
+            </button>
+          </div>
+        </div>
+
+        @if (featuredProduct(); as fp) {
+          <article class="featured-card glass-panel float-card">
+            <div class="card-meta">
+              <span class="pill pill-indigo">FEATURED</span>
+              <span class="sku-label">SKU: {{ fp.sku }}</span>
+            </div>
+
+            <div class="visual-frame">
+              @if (getProductImage(fp); as imgSrc) {
+                <img [src]="imgSrc" [alt]="fp.name" class="product-img" />
+              } @else {
+                <div class="visual-fallback">{{ fp.sku }}</div>
+              }
+            </div>
+
+            <div class="featured-title">{{ fp.name }}</div>
+
+            <div class="featured-footer">
+              <div>
+                <div class="price-lg">${{ fp.price.toFixed(2) }}</div>
+                <div class="stock-note" [class.out]="fp.stockQuantity <= 0">
+                  {{ fp.stockQuantity > 0 ? fp.stockQuantity + ' in stock • Redis Cached' : 'Out of Stock' }}
+                </div>
+              </div>
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="btn-glass-sm"
+                  [disabled]="fp.stockQuantity <= 0"
+                  (click)="addToCart(fp)"
+                >
+                  + Cart
+                </button>
+                <button
+                  type="button"
+                  class="btn-cyan"
+                  [disabled]="fp.stockQuantity <= 0"
+                  (click)="placeOrder(fp)"
+                >
+                  {{ fp.stockQuantity <= 0 ? 'Sold Out' : 'Order 1' }}
+                </button>
+              </div>
+            </div>
+          </article>
+        }
+      </section>
+
+      <!-- Featured Gear & Category Filter Pills -->
+      <section id="featured-gear" class="catalog-section animate-in">
+        <div class="section-header">
+          <h2 class="section-title">Featured Gear</h2>
+
+          <div class="category-pills">
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="selectedCategoryId() === ''"
+              (click)="filterByCategory('')"
+            >
+              All Gear ({{ totalCatalogProducts() }})
+            </button>
+            @for (cat of categories(); track cat.id) {
+              <button
+                type="button"
+                class="filter-pill"
+                [class.active]="selectedCategoryId() === cat.id"
+                (click)="filterByCategory(cat.id)"
+              >
+                {{ cat.name }} ({{ cat.activeProductCount }})
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (gridProducts().length === 0) {
+          <div class="glass-panel empty-state">
+            <p>No products match your filter. Open <strong>Console</strong> and sign in as Admin to add items.</p>
+          </div>
+        } @else {
+          <div class="bento-grid">
+            @for (p of gridProducts(); track p.id; let idx = $index) {
+              <article
+                class="product-card glass-panel animate-in"
+                [style.animation-delay]="idx * 70 + 'ms'"
+              >
+                <div class="card-meta">
+                  <span class="pill pill-subtle">{{ p.categoryName }}</span>
+                  <span class="sku-label">{{ p.sku }}</span>
+                </div>
+
+                <div class="visual-frame">
+                  @if (getProductImage(p); as imgSrc) {
+                    <img [src]="imgSrc" [alt]="p.name" class="product-img" />
+                  } @else {
+                    <div class="visual-fallback">{{ p.sku }}</div>
+                  }
+                </div>
+
+                <h3 class="product-name">{{ p.name }}</h3>
+
+                <div class="card-footer">
+                  <div>
+                    <div class="price-md">${{ p.price.toFixed(2) }}</div>
+                    <div class="stock-note" [class.out]="p.stockQuantity <= 0">
+                      {{ p.stockQuantity > 0 ? p.stockQuantity + ' left' : 'Out of Stock' }}
+                    </div>
+                  </div>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn-glass-sm"
+                      [disabled]="p.stockQuantity <= 0"
+                      (click)="addToCart(p)"
+                    >
+                      + Cart
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-primary-sm"
+                      [disabled]="p.stockQuantity <= 0"
+                      (click)="placeOrder(p)"
+                    >
+                      {{ p.stockQuantity <= 0 ? 'Sold Out' : 'Order 1' }}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <!-- CONSOLE & AUTH VIEW -->
+    @if (activeView() === 'console') {
+      @if (auth.user(); as user) {
+        <!-- Console Header -->
+        <section class="console-bar glass-panel animate-in">
+          <div class="nav-left">
+            <h2 class="console-title">NovaGear Console</h2>
+            <span class="pill pill-indigo">RBAC: {{ auth.isAdmin() ? 'AdminOnly' : user.role }}</span>
+          </div>
+          <div class="nav-right">
+            <span class="muted-text">{{ user.fullName }} ({{ user.email }})</span>
+            <button type="button" class="btn-glass" (click)="setView('storefront')">Storefront</button>
+            <button type="button" class="btn-danger" (click)="logout()">Logout</button>
+          </div>
+        </section>
+
+        <!-- 3 KPI Bento Cards -->
+        <section class="kpi-row animate-in">
+          <div class="kpi-card glass-panel">
+            <span class="kpi-label">Active Products</span>
+            <div class="kpi-value">{{ totalCatalogProducts() }}</div>
+            <span class="kpi-sub text-indigo">{{ categories().length }} categories via EF Core</span>
+          </div>
+          <div class="kpi-card glass-panel">
+            <span class="kpi-label">PostgreSQL &amp; Redis</span>
+            <div class="kpi-value">{{ health()?.status ?? 'Checking...' }}</div>
+            <span class="kpi-sub text-cyan">
+              DB: {{ health()?.database ?? '...' }} • Redis: {{ health()?.redis ?? '...' }}
+            </span>
+          </div>
+          <div class="kpi-card glass-panel">
+            <span class="kpi-label">Orders &amp; Outbox</span>
+            <div class="kpi-value">{{ orders().length }}</div>
+            <span class="kpi-sub text-emerald">Transactional Outbox + Hangfire</span>
+          </div>
+        </section>
+
+        <!-- Main Split: Catalog Manager + Live Orders -->
+        <section class="console-split animate-in">
+          @if (auth.isAdmin()) {
+            <div class="glass-panel panel-pad">
+              <h3 class="panel-title">Quick Catalog Manager</h3>
+
+              <form class="stack-form" (ngSubmit)="createCategory()">
+                <span class="form-section-label text-indigo">New Category</span>
+                <input
+                  type="text"
+                  name="catName"
+                  [(ngModel)]="newCategoryName"
+                  placeholder="Name (e.g. Audio & Sound)"
+                  required
+                />
+                <input
+                  type="text"
+                  name="catSlug"
+                  [(ngModel)]="newCategorySlug"
+                  placeholder="Slug (e.g. audio-sound)"
+                  required
+                />
+                <button type="submit" class="btn-primary full-w">Create Category</button>
+              </form>
+
+              <form class="stack-form" style="margin-top: 1.5rem;" (ngSubmit)="createProduct()">
+                <span class="form-section-label text-cyan">New Product</span>
+                <select name="prodCat" [(ngModel)]="newProductCategoryId" required>
+                  @for (cat of categories(); track cat.id) {
+                    <option [value]="cat.id">{{ cat.name }}</option>
+                  }
+                </select>
+                <input
+                  type="text"
+                  name="prodName"
+                  [(ngModel)]="newProductName"
+                  placeholder="Product Name (e.g. NovaPods Pro)"
+                  required
+                />
+                <input
+                  type="text"
+                  name="prodSku"
+                  [(ngModel)]="newProductSku"
+                  placeholder="SKU (e.g. NV-ANC-02)"
+                  required
+                />
+                <div class="split-inputs">
+                  <input
+                    type="number"
+                    name="prodPrice"
+                    [(ngModel)]="newProductPrice"
+                    placeholder="Price"
+                    min="1"
+                    required
+                  />
+                  <input
+                    type="number"
+                    name="prodStock"
+                    [(ngModel)]="newProductStock"
+                    placeholder="Stock"
+                    min="0"
+                    required
+                  />
+                </div>
+                <button type="submit" class="btn-cyan full-w">Create Product</button>
+              </form>
+            </div>
+          }
+
+          <div class="glass-panel panel-pad">
+            <div class="section-header" style="margin-bottom: 1rem;">
+              <h3 class="panel-title" style="margin: 0;">Live Orders &amp; Outbox</h3>
+              <button type="button" class="btn-glass-sm" (click)="loadOrders()">Refresh</button>
+            </div>
+
+            @if (orders().length === 0) {
+              <p class="muted-text">No orders yet. Place an order from the Storefront!</p>
+            } @else {
+              <div class="orders-list">
+                @for (o of orders(); track o.id) {
+                  <div class="order-row">
+                    <div>
+                      <div class="order-num">{{ o.orderNumber }}</div>
+                      <div class="order-date">{{ o.createdAtUtc | date: 'medium' }}</div>
+                    </div>
+                    <div class="order-right">
+                      <span class="order-total">${{ o.totalAmount.toFixed(2) }}</span>
+                      <span
+                        class="pill"
+                        [class.pill-emerald]="o.status === 'Confirmed'"
+                        [class.pill-rose]="o.status !== 'Confirmed'"
+                      >
+                        {{ o.status }}
+                      </span>
+                      @if (o.status === 'Confirmed') {
+                        <button type="button" class="btn-danger-sm" (click)="cancelOrder(o.id)">
+                          Cancel
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </section>
+      } @else {
+        <!-- Signed-Out Auth Card -->
+        <section class="auth-card glass-panel animate-in">
+          <div class="section-header" style="margin-bottom: 1rem;">
+            <div>
+              <span class="pill pill-indigo">AUTHENTICATION</span>
+              <h2 class="panel-title" style="margin: 0.5rem 0 0;">
+                {{ authMode === 'login' ? 'Sign In to NovaGear' : 'Create NovaGear Account' }}
+              </h2>
+            </div>
+            <div class="row-actions">
+              <button
+                type="button"
+                class="btn-glass"
+                (click)="authMode = authMode === 'login' ? 'register' : 'login'"
+              >
+                {{ authMode === 'login' ? 'Switch to Register' : 'Switch to Login' }}
+              </button>
+              <button type="button" class="btn-glass" (click)="fillDevAdmin()">Fill Dev Admin</button>
+            </div>
+          </div>
+
+          <form class="auth-form" (ngSubmit)="submitAuth()">
+            <input type="email" name="email" [(ngModel)]="email" placeholder="Email" required />
+            @if (authMode === 'register') {
+              <input
+                type="text"
+                name="fullName"
+                [(ngModel)]="fullName"
+                placeholder="Full Name"
+                required
+              />
+            }
+            <input
+              type="password"
+              name="password"
+              [(ngModel)]="password"
+              placeholder="Password"
+              required
+            />
+            <button type="submit" class="btn-primary">
+              {{ authMode === 'login' ? 'Sign In' : 'Create Account' }}
+            </button>
+          </form>
+
+          <div class="google-box">
+            @if (googleEnabled()) {
+              <div #googleBtn></div>
+            } @else {
+              <p class="muted-text">
+                Google Sign-In ready — configure <code>Google:ClientId</code> in User Secrets to enable.
+              </p>
+            }
+          </div>
+        </section>
+      }
+    }
+  </div>
+
+  <!-- Slide-over Cart Drawer -->
+  @if (cartOpen()) {
+    <div class="drawer-backdrop" (click)="cartOpen.set(false)"></div>
+    <aside class="cart-drawer glass-panel">
+      <div class="section-header" style="margin-bottom: 1rem;">
+        <h3 class="panel-title" style="margin: 0;">Your Cart ({{ cartCount() }})</h3>
+        <button type="button" class="btn-glass-sm" (click)="cartOpen.set(false)">Close</button>
+      </div>
+
+      @if (cart().length === 0) {
+        <p class="muted-text">Your cart is empty. Add gear from the storefront!</p>
+      } @else {
+        <div class="cart-items">
+          @for (item of cart(); track item.product.id) {
+            <div class="cart-item">
+              <div>
+                <div class="order-num">{{ item.product.name }}</div>
+                <div class="order-date">${{ item.product.price.toFixed(2) }} each</div>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn-glass-sm" (click)="updateCartQty(item.product.id, -1)">-</button>
+                <span>{{ item.quantity }}</span>
+                <button type="button" class="btn-glass-sm" (click)="updateCartQty(item.product.id, 1)">+</button>
+                <button type="button" class="btn-danger-sm" (click)="removeFromCart(item.product.id)">×</button>
+              </div>
+            </div>
+          }
+        </div>
+
+        <div class="cart-footer">
+          <div class="section-header" style="margin-bottom: 0.75rem;">
+            <span class="muted-text">Total</span>
+            <strong class="price-md">${{ cartTotal().toFixed(2) }}</strong>
+          </div>
+          <button type="button" class="btn-cyan full-w" (click)="checkoutCart()">
+            Checkout ({{ cartCount() }} items)
+          </button>
+        </div>
+      }
+    </aside>
+  }
+</div>

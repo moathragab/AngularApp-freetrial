@@ -1,0 +1,86 @@
+name: CI Pipeline (.NET 11 + Angular 22)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  frontend:
+    name: Angular Build & Vitest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: angularapp-freetrial.client
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: angularapp-freetrial.client/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run Vitest unit tests
+        run: npx ng test --watch=false
+
+  backend:
+    name: .NET 11 Build & xUnit Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: appdb
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: DevPassword123!
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d appdb"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore AngularApp-freetrial.Tests/AngularApp-freetrial.Tests.csproj
+
+      - name: Build solution
+        run: dotnet build AngularApp-freetrial.Tests/AngularApp-freetrial.Tests.csproj --no-restore -c Release
+
+      - name: Run xUnit tests
+        env:
+          ConnectionStrings__Database: "Host=127.0.0.1;Port=5432;Database=appdb;Username=postgres;Password=DevPassword123!"
+          ConnectionStrings__Redis: "127.0.0.1:6379"
+          Jwt__SigningKey: "ci-pipeline-super-secret-signing-key-32chars"
+          Jwt__Issuer: "AngularApp.Server"
+          Jwt__Audience: "AngularApp.Client"
+        run: dotnet test AngularApp-freetrial.Tests/AngularApp-freetrial.Tests.csproj --no-build -c Release

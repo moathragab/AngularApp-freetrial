@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="angularapp-freetrial.client/angularapp-freetrial.client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+  <Project Path="AngularApp-freetrial.Server/AngularApp-freetrial.Server.csproj" />
+  <Project Path="AngularApp-freetrial.Tests/AngularApp-freetrial.Tests.csproj" />
+</Solution>
