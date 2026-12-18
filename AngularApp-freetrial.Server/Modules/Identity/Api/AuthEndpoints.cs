@@ -83,9 +83,9 @@ public static class AuthEndpoints
         var user = AppUser.Create(normalizedEmail, request.FullName, passwordHash);
         db.Users.Add(user);
 
-        await IssueSessionAsync(user, db, tokenService, httpContext, cancellationToken);
+        var session = await IssueSessionAsync(user, db, tokenService, httpContext, cancellationToken);
 
-        return Results.Created("/api/auth/me", ToResponse(user));
+        return Results.Created("/api/auth/me", ToResponse(user, httpContext, session));
     }
 
     private static async Task<IResult> Login(
@@ -116,9 +116,9 @@ public static class AuthEndpoints
             return InvalidCredentialsProblem();
         }
 
-        await IssueSessionAsync(user, db, tokenService, httpContext, cancellationToken);
+        var session = await IssueSessionAsync(user, db, tokenService, httpContext, cancellationToken);
 
-        return Results.Ok(ToResponse(user));
+        return Results.Ok(ToResponse(user, httpContext, session));
     }
 
     private static IResult GetGoogleConfig(GoogleTokenVerifier googleVerifier) =>
@@ -178,8 +178,8 @@ public static class AuthEndpoints
             user.LinkExternalProvider("Google", googleUser.SubjectId);
         }
 
-        await IssueSessionAsync(user, db, tokenService, httpContext, cancellationToken);
-        return Results.Ok(ToResponse(user));
+        var session = await IssueSessionAsync(user, db, tokenService, httpContext, cancellationToken);
+        return Results.Ok(ToResponse(user, httpContext, session));
     }
 
     private static async Task<IResult> Refresh(
@@ -189,8 +189,8 @@ public static class AuthEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!httpContext.Request.Cookies.TryGetValue(TokenService.RefreshCookieName, out var plainRefreshToken)
-            || string.IsNullOrWhiteSpace(plainRefreshToken))
+        var plainRefreshToken = await ExtractRefreshTokenAsync(httpContext, cancellationToken);
+        if (string.IsNullOrWhiteSpace(plainRefreshToken))
         {
             return UnauthorizedProblem("Refresh token missing.");
         }
@@ -246,15 +246,18 @@ public static class AuthEndpoints
         db.RefreshTokens.Add(RefreshToken.Create(user.Id, newRefreshHash, refreshLifetime));
         await db.SaveChangesAsync(cancellationToken);
 
-        tokenService.AppendAuthCookies(
-            httpContext.Response,
-            httpContext.Request,
-            accessToken,
-            accessExpiresAtUtc,
-            newPlainRefresh,
-            refreshLifetime);
+        if (!IsMobileClient(httpContext))
+        {
+            tokenService.AppendAuthCookies(
+                httpContext.Response,
+                httpContext.Request,
+                accessToken,
+                accessExpiresAtUtc,
+                newPlainRefresh,
+                refreshLifetime);
+        }
 
-        return Results.Ok(ToResponse(user));
+        return Results.Ok(ToResponse(user, httpContext, (accessToken, newPlainRefresh, accessExpiresAtUtc)));
     }
 
     private static async Task<IResult> Logout(
@@ -263,8 +266,8 @@ public static class AuthEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (httpContext.Request.Cookies.TryGetValue(TokenService.RefreshCookieName, out var plainRefreshToken)
-            && !string.IsNullOrWhiteSpace(plainRefreshToken))
+        var plainRefreshToken = await ExtractRefreshTokenAsync(httpContext, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(plainRefreshToken))
         {
             var tokenHash = TokenService.HashToken(plainRefreshToken);
             var existingToken = await db.RefreshTokens
@@ -299,7 +302,7 @@ public static class AuthEndpoints
         return Results.Ok(new AuthUserResponse(userId, email, name ?? email, role));
     }
 
-    private static async Task IssueSessionAsync(
+    private static async Task<(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAtUtc)> IssueSessionAsync(
         AppUser user,
         AppDbContext db,
         TokenService tokenService,
@@ -312,13 +315,51 @@ public static class AuthEndpoints
         db.RefreshTokens.Add(RefreshToken.Create(user.Id, refreshHash, refreshLifetime));
         await db.SaveChangesAsync(cancellationToken);
 
-        tokenService.AppendAuthCookies(
-            httpContext.Response,
-            httpContext.Request,
-            accessToken,
-            accessExpiresAtUtc,
-            plainRefresh,
-            refreshLifetime);
+        if (!IsMobileClient(httpContext))
+        {
+            tokenService.AppendAuthCookies(
+                httpContext.Response,
+                httpContext.Request,
+                accessToken,
+                accessExpiresAtUtc,
+                plainRefresh,
+                refreshLifetime);
+        }
+
+        return (accessToken, plainRefresh, accessExpiresAtUtc);
+    }
+
+    private static bool IsMobileClient(HttpContext httpContext) =>
+        httpContext.Request.Headers["X-Client-Type"].ToString()
+            .Equals("mobile", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<string?> ExtractRefreshTokenAsync(
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (httpContext.Request.Cookies.TryGetValue(TokenService.RefreshCookieName, out var cookieToken)
+            && !string.IsNullOrWhiteSpace(cookieToken))
+        {
+            return cookieToken;
+        }
+
+        if (httpContext.Request.HasJsonContentType())
+        {
+            try
+            {
+                var body = await httpContext.Request.ReadFromJsonAsync<RefreshTokenRequest>(cancellationToken);
+                if (!string.IsNullOrWhiteSpace(body?.RefreshToken))
+                {
+                    return body.RefreshToken;
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     private static IResult InvalidCredentialsProblem() =>
@@ -333,6 +374,18 @@ public static class AuthEndpoints
             title: "Unauthorized.",
             detail: detail);
 
-    private static AuthUserResponse ToResponse(AppUser user) =>
-        new(user.Id, user.Email, user.FullName, user.Role);
+    private static AuthUserResponse ToResponse(
+        AppUser user,
+        HttpContext httpContext,
+        (string AccessToken, string RefreshToken, DateTimeOffset ExpiresAtUtc) session) =>
+        IsMobileClient(httpContext)
+            ? new AuthUserResponse(
+                user.Id,
+                user.Email,
+                user.FullName,
+                user.Role,
+                session.AccessToken,
+                session.RefreshToken,
+                session.ExpiresAtUtc)
+            : new AuthUserResponse(user.Id, user.Email, user.FullName, user.Role);
 }

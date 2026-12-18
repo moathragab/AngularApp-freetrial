@@ -82,6 +82,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         {
             OnMessageReceived = context =>
             {
+                // Prefer Authorization: Bearer header (mobile clients); fall back to HttpOnly cookie (web).
+                var authHeader = context.Request.Headers.Authorization.ToString();
+                if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.CompletedTask;
+                }
+
                 if (context.Request.Cookies.TryGetValue(TokenService.AccessCookieName, out var cookieToken))
                 {
                     context.Token = cookieToken;

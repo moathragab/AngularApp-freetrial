@@ -385,7 +385,9 @@
               >
                 {{ authMode === 'login' ? 'Switch to Register' : 'Switch to Login' }}
               </button>
-              <button type="button" class="btn-glass" (click)="fillDevAdmin()">Fill Dev Admin</button>
+              @if (showDevHelpers) {
+                <button type="button" class="btn-glass" (click)="fillDevAdmin()">Fill Dev Admin</button>
+              }
             </div>
           </div>
 

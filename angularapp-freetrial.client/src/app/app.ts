@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   inject,
+  isDevMode,
   signal,
   viewChild,
 } from '@angular/core';
@@ -47,7 +48,12 @@ export class App implements OnInit {
   private readonly ordersService = inject(OrdersService);
 
   // Navigation & Drawer
-  readonly activeView = signal<'storefront' | 'console'>('storefront');
+  readonly showDevHelpers = isDevMode();
+  readonly activeView = signal<'storefront' | 'console'>(
+    typeof window !== 'undefined' && window.location.pathname === '/console'
+      ? 'console'
+      : 'storefront'
+  );
   readonly cartOpen = signal(false);
   readonly cart = signal<CartItem[]>([]);
   readonly cartCount = computed(() => this.cart().reduce((sum, item) => sum + item.quantity, 0));
@@ -139,6 +145,12 @@ export class App implements OnInit {
 
   setView(view: 'storefront' | 'console') {
     this.activeView.set(view);
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      const targetPath = view === 'console' ? '/console' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath);
+      }
+    }
     if (view === 'console' && this.auth.isLoggedIn()) {
       this.loadOrders();
     }
@@ -263,6 +275,7 @@ export class App implements OnInit {
   }
 
   fillDevAdmin() {
+    if (!this.showDevHelpers) return;
     this.authMode = 'login';
     this.email = 'admin@local.dev';
     this.password = 'Admin123!';
